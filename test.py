@@ -4,14 +4,13 @@ import os
 import random
 import time as time
 
-import gym
 import pandas as pd
 import torch
 import numpy as np
 
-import pynvml
 import PPO_model
 from env.load_data import nums_detec
+from env.fjsp_env import FJSPEnv
 
 def setup_seed(seed):
     torch.manual_seed(seed)
@@ -23,8 +22,6 @@ def setup_seed(seed):
 def main():
     # PyTorch initialization
     # gpu_tracker = MemTracker()  # Used to monitor memory (of gpu)
-    pynvml.nvmlInit()
-    handle = pynvml.nvmlDeviceGetHandleByIndex(0)
     device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
     if device.type=='cuda':
         torch.cuda.set_device(device)
@@ -33,6 +30,7 @@ def main():
         torch.set_default_tensor_type('torch.FloatTensor')
     print("PyTorch device: ", device.type)
     torch.set_printoptions(precision=None, threshold=np.inf, edgeitems=None, linewidth=None, profile=None, sci_mode=False)
+    nvml_handle = init_nvml_handle(device)
 
     # Load config and init objects
     with open("./config.json", 'r') as load_f:
@@ -83,11 +81,7 @@ def main():
     file_name = [test_files[i] for i in range(num_ins)]
     data_file = pd.DataFrame(file_name, columns=["file_name"])
     data_file.to_excel(writer, sheet_name='Sheet1', index=False)
-    writer.save()
-    writer.close()
     data_file.to_excel(writer_time, sheet_name='Sheet1', index=False)
-    writer_time.save()
-    writer_time.close()
 
     # Rule-by-rule (model-by-model) testing
     start = time.time()
@@ -122,16 +116,15 @@ def main():
             # Create environment object
             else:
                 # Clear the existing environment
-                meminfo = pynvml.nvmlDeviceGetMemoryInfo(handle)
-                if meminfo.used / meminfo.total > 0.7:
+                if is_gpu_memory_high(nvml_handle):
                     envs.clear()
                 # DRL-S, each env contains multiple (=num_sample) copies of one instance
                 if test_paras["sample"]:
-                    env = gym.make('fjsp-v0', case=[test_file] * test_paras["num_sample"],
+                    env = FJSPEnv(case=[test_file] * test_paras["num_sample"],
                                    env_paras=env_test_paras, data_source='file')
                 # DRL-G, each env contains one instance
                 else:
-                    env = gym.make('fjsp-v0', case=[test_file], env_paras=env_test_paras, data_source='file')
+                    env = FJSPEnv(case=[test_file], env_paras=env_test_paras, data_source='file')
                 envs.append(copy.deepcopy(env))
                 print("Create env[{0}]".format(i_ins))
 
@@ -158,17 +151,38 @@ def main():
         # Save makespan and time data to files
         data = pd.DataFrame(torch.tensor(makespans).t().tolist(), columns=[rule])
         data.to_excel(writer, sheet_name='Sheet1', index=False, startcol=i_rules + 1)
-        writer.save()
-        writer.close()
         data = pd.DataFrame(torch.tensor(times).t().tolist(), columns=[rule])
         data.to_excel(writer_time, sheet_name='Sheet1', index=False, startcol=i_rules + 1)
-        writer_time.save()
-        writer_time.close()
 
         for env in envs:
             env.reset()
 
+    writer.close()
+    writer_time.close()
+
     print("total_spend_time: ", time.time() - start)
+
+def init_nvml_handle(device):
+    if device.type != 'cuda':
+        return None
+    try:
+        import pynvml
+        pynvml.nvmlInit()
+        return pynvml.nvmlDeviceGetHandleByIndex(device.index or 0)
+    except Exception as exc:
+        print("NVML unavailable; GPU cache clearing is disabled:", exc)
+        return None
+
+def is_gpu_memory_high(handle):
+    if handle is None:
+        return False
+    try:
+        import pynvml
+        meminfo = pynvml.nvmlDeviceGetMemoryInfo(handle)
+        return meminfo.used / meminfo.total > 0.7
+    except Exception as exc:
+        print("NVML memory check failed; continuing without clearing cached envs:", exc)
+        return False
 
 def schedule(env, model, memories, flag_sample=False):
     # Get state and completion signal

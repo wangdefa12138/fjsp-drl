@@ -1,5 +1,4 @@
 import sys
-import gym
 import torch
 
 from dataclasses import dataclass
@@ -57,7 +56,18 @@ def convert_feat_job_2_ope(feat_job_batch, opes_appertain_batch):
     '''
     return feat_job_batch.gather(1, opes_appertain_batch)
 
-class FJSPEnv(gym.Env):
+class DiscreteSpace:
+    def __init__(self, n):
+        self.n = n
+
+class BoxSpace:
+    def __init__(self, low, high, shape, dtype):
+        self.low = low
+        self.high = high
+        self.shape = shape
+        self.dtype = dtype
+
+class FJSPEnv:
     '''
     FJSP environment
     '''
@@ -76,6 +86,8 @@ class FJSPEnv(gym.Env):
         self.num_mas = env_paras["num_mas"]  # Number of machines
         self.paras = env_paras  # Parameters
         self.device = env_paras["device"]  # Computing device for PyTorch
+        self.action_space = DiscreteSpace(self.num_jobs * self.num_mas)
+        self.observation_space = BoxSpace(low=0, high=np.inf, shape=(1,), dtype=np.float32)
         # load instance
         num_data = 8  # The amount of data extracted from instance
         tensors = [[] for _ in range(num_data)]

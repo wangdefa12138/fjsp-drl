@@ -34,17 +34,17 @@
     "max_iterations": 1000,
     "save_timestep": 10,
     "update_timestep": 1,
-    "viz": true,
+    "viz": false,
     "viz_name": "Paper_1005",
     "minibatch_size": 512,
     "parallel_iter": 20
   },
   "test_paras": {
-    "num_ins": 100,
+    "num_ins": 10,
     "rules": ["DRL"],
     "sample": false,
     "num_sample": 100,
-    "num_average": 10,
+    "num_average": 1,
     "public_ins": true,
     "data_path": "1005"
   }
